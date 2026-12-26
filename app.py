@@ -39,7 +39,7 @@ FEEDBACK_COLS = [
 
 st.set_page_config(
     page_title="Recipe Recommender System (Co-Clustering)",
-    page_icon="🍳",
+    page_icon=":material/restaurant_menu:",
     layout="wide",
 )
 
@@ -110,7 +110,7 @@ def save_feedback(
 
 
 def main():
-    st.title("🍳 Sistem Rekomendasi Resep Masakan")
+    st.title(":material/restaurant_menu: Sistem Rekomendasi Resep Masakan")
     st.caption(
         "Model-Based Collaborative Filtering menggunakan **Co-Clustering** (Dataset: Food.com Recipes & Interactions)"
     )
@@ -123,7 +123,11 @@ def main():
     active_users = interactions["user_id"].value_counts().index.tolist()
 
     tab_rec, tab_eval, tab_fb = st.tabs(
-        ["🔎 Rekomendasi Resep", "📊 Hasil Pengujian (5-Fold CV)", "💬 Rekap Feedback User"]
+        [
+            ":material/search: Rekomendasi Resep",
+            ":material/analytics: Hasil Pengujian (5-Fold CV)",
+            ":material/rate_review: Rekap Feedback User",
+        ]
     )
 
     with tab_rec:
@@ -163,7 +167,7 @@ def main():
                 "Co-Clustering tetap dapat memberikan prediksi menggunakan rata-rata global & cluster item."
             )
 
-        st.subheader(f"✨ Top-{top_n} Resep yang Direkomendasikan untuk User `{selected_user}`")
+        st.subheader(f":material/recommend: Top-{top_n} Resep yang Direkomendasikan untuk User `{selected_user}`")
         recs = get_top_n_recommendations(selected_user, interactions, recipes, model, top_n=top_n)
 
         for idx, row in recs.iterrows():
@@ -172,13 +176,18 @@ def main():
                 with c1:
                     st.markdown(f"**{idx + 1}. {row['name']}** (`recipe_id: {row['recipe_id']}`)")
                     st.caption(
-                        f"⏱️ {int(row['minutes'])} menit  |  🥗 {int(row['n_ingredients'])} bahan  |  🏷️ {row['tags_preview']}"
+                        f":material/schedule: {int(row['minutes'])} menit  |  :material/grocery: {int(row['n_ingredients'])} bahan  |  :material/sell: {row['tags_preview']}"
                     )
                     st.write(f"**Bahan utama:** {row['ingredients_preview']}")
                 with c2:
-                    st.metric("Prediksi Rating", f"⭐ {row['predicted_rating']:.2f} / 5")
+                    st.metric("Prediksi Rating", f"{row['predicted_rating']:.2f} / 5.00")
                     b1, b2 = st.columns(2)
-                    if b1.button("👍 Sesuai", key=f"like_{selected_user}_{row['recipe_id']}", use_container_width=True):
+                    if b1.button(
+                        "Sesuai",
+                        icon=":material/thumb_up:",
+                        key=f"like_{selected_user}_{row['recipe_id']}",
+                        use_container_width=True,
+                    ):
                         save_feedback(
                             user_id=selected_user,
                             recipe_id=int(row["recipe_id"]),
@@ -188,8 +197,13 @@ def main():
                             relevance="Sesuai",
                             user_rating=5,
                         )
-                        st.toast(f"Feedback tersimpan: '{row['name']}' dinilai Sesuai 👍")
-                    if b2.button("👎 Kurang", key=f"dislike_{selected_user}_{row['recipe_id']}", use_container_width=True):
+                        st.toast(f"Feedback tersimpan: '{row['name']}' dinilai Sesuai", icon=":material/thumb_up:")
+                    if b2.button(
+                        "Kurang",
+                        icon=":material/thumb_down:",
+                        key=f"dislike_{selected_user}_{row['recipe_id']}",
+                        use_container_width=True,
+                    ):
                         save_feedback(
                             user_id=selected_user,
                             recipe_id=int(row["recipe_id"]),
@@ -199,10 +213,13 @@ def main():
                             relevance="Kurang Sesuai",
                             user_rating=2,
                         )
-                        st.toast(f"Feedback tersimpan: '{row['name']}' dinilai Kurang Sesuai 👎")
+                        st.toast(
+                            f"Feedback tersimpan: '{row['name']}' dinilai Kurang Sesuai",
+                            icon=":material/thumb_down:",
+                        )
 
         st.divider()
-        st.subheader("💬 Berikan Feedback Keseluruhan Rekomendasi")
+        st.subheader(":material/feedback: Berikan Feedback Keseluruhan Rekomendasi")
         with st.form(key=f"overall_feedback_form_{selected_user}", clear_on_submit=True):
             fc1, fc2 = st.columns(2)
             overall_rating = fc1.slider(
@@ -235,7 +252,7 @@ def main():
                 st.success("Terima kasih! Feedback Anda berhasil disimpan dan tercatat di tab Rekap Feedback User.")
 
         if len(user_history) > 0:
-            with st.expander(f"📜 Lihat Riwayat Rating User {selected_user} (Top 10 Rating Tertinggi)"):
+            with st.expander(f":material/history: Lihat Riwayat Rating User {selected_user} (Top 10 Rating Tertinggi)"):
                 hist_view = (
                     user_history.sort_values("rating", ascending=False)[
                         ["recipe_id", "name", "rating", "minutes", "tags_preview"]
@@ -254,7 +271,7 @@ def main():
                 st.dataframe(hist_view, use_container_width=True, hide_index=True)
 
     with tab_eval:
-        st.subheader("📊 Evaluasi Model Co-Clustering (5-Fold Cross Validation)")
+        st.subheader(":material/analytics: Evaluasi Model Co-Clustering (5-Fold Cross Validation)")
         best = metrics["best_config"]
         stats = metrics["dataset_stats"]
 
@@ -291,12 +308,12 @@ def main():
         st.dataframe(pd.DataFrame(comp_rows), use_container_width=True, hide_index=True)
 
     with tab_fb:
-        st.subheader("💬 Rekap Feedback Pengguna terhadap Rekomendasi")
+        st.subheader(":material/rate_review: Rekap Feedback Pengguna terhadap Rekomendasi")
         df_fb = load_feedback()
         if df_fb.empty:
             st.info(
-                "Belum ada feedback yang masuk. Berikan penilaian pada tab **🔎 Rekomendasi Resep** "
-                "(klik tombol 👍/👎 pada resep atau isi Form Feedback Keseluruhan)."
+                "Belum ada feedback yang masuk. Berikan penilaian pada tab **Rekomendasi Resep** "
+                "(klik tombol Sesuai/Kurang pada resep atau isi Form Feedback Keseluruhan)."
             )
         else:
             total_fb = len(df_fb)
@@ -306,11 +323,12 @@ def main():
             k1, k2, k3 = st.columns(3)
             k1.metric("Total Feedback Masuk", str(total_fb))
             k2.metric("Tingkat Kesesuaian (Sesuai)", f"{pct_relevant:.1f}%")
-            k3.metric("Rata-rata Rating Kepuasan", f"⭐ {avg_user_rating:.2f} / 5")
+            k3.metric("Rata-rata Rating Kepuasan", f"{avg_user_rating:.2f} / 5.00")
 
             st.dataframe(df_fb.iloc[::-1], use_container_width=True, hide_index=True)
             st.download_button(
-                "⬇️ Download Data Feedback (CSV)",
+                "Download Data Feedback (CSV)",
+                icon=":material/download:",
                 data=df_fb.to_csv(index=False).encode("utf-8"),
                 file_name="user_feedback.csv",
                 mime="text/csv",
