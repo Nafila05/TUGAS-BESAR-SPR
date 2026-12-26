@@ -5,8 +5,10 @@ Features:
 - Displays Top-N recommended recipes with predicted ratings, cooking time, tags, and ingredients
 - Displays user's past rated recipes for verification during presentation
 - Displays 5-Fold Cross Validation evaluation results (RMSE, MAE, Precision@5, Recall@5)
+- Interactive User Feedback (per-recipe relevance & overall satisfaction rating saved to CSV)
 """
 
+from datetime import datetime
 import json
 import os
 import pickle
@@ -22,6 +24,18 @@ RECIPES_PATH = os.path.join(DATA_DIR, "recipes_clean.csv")
 MODEL_PATH = os.path.join(OUTPUT_DIR, "coclustering_model.pkl")
 METRICS_JSON_PATH = os.path.join(OUTPUT_DIR, "cv_results.json")
 CHART_PATH = os.path.join(OUTPUT_DIR, "evaluation_chart.png")
+FEEDBACK_PATH = os.path.join(OUTPUT_DIR, "user_feedback.csv")
+FEEDBACK_COLS = [
+    "timestamp",
+    "user_id",
+    "recipe_id",
+    "recipe_name",
+    "predicted_rating",
+    "feedback_type",
+    "relevance",
+    "user_rating",
+    "comment",
+]
 
 st.set_page_config(
     page_title="Recipe Recommender System (Co-Clustering)",
@@ -58,6 +72,43 @@ def get_top_n_recommendations(user_id: int, interactions: pd.DataFrame, recipes:
     return result
 
 
+def load_feedback() -> pd.DataFrame:
+    if os.path.exists(FEEDBACK_PATH):
+        return pd.read_csv(FEEDBACK_PATH)
+    return pd.DataFrame(columns=FEEDBACK_COLS)
+
+
+def save_feedback(
+    user_id: int,
+    recipe_id,
+    recipe_name: str,
+    predicted_rating,
+    feedback_type: str,
+    relevance: str,
+    user_rating: int,
+    comment: str = "",
+) -> None:
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    df_fb = load_feedback()
+    new_row = pd.DataFrame(
+        [
+            {
+                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "user_id": user_id,
+                "recipe_id": recipe_id,
+                "recipe_name": recipe_name,
+                "predicted_rating": predicted_rating,
+                "feedback_type": feedback_type,
+                "relevance": relevance,
+                "user_rating": user_rating,
+                "comment": comment.strip(),
+            }
+        ]
+    )
+    df_fb = pd.concat([df_fb, new_row], ignore_index=True)
+    df_fb.to_csv(FEEDBACK_PATH, index=False)
+
+
 def main():
     st.title("🍳 Sistem Rekomendasi Resep Masakan")
     st.caption(
@@ -71,7 +122,9 @@ def main():
     interactions, recipes, model, metrics = load_assets()
     active_users = interactions["user_id"].value_counts().index.tolist()
 
-    tab_rec, tab_eval = st.tabs(["🔎 Rekomendasi Resep", "📊 Hasil Pengujian (5-Fold CV)"])
+    tab_rec, tab_eval, tab_fb = st.tabs(
+        ["🔎 Rekomendasi Resep", "📊 Hasil Pengujian (5-Fold CV)", "💬 Rekap Feedback User"]
+    )
 
     with tab_rec:
         st.sidebar.header("Pengaturan Active User")
@@ -124,6 +177,62 @@ def main():
                     st.write(f"**Bahan utama:** {row['ingredients_preview']}")
                 with c2:
                     st.metric("Prediksi Rating", f"⭐ {row['predicted_rating']:.2f} / 5")
+                    b1, b2 = st.columns(2)
+                    if b1.button("👍 Sesuai", key=f"like_{selected_user}_{row['recipe_id']}", use_container_width=True):
+                        save_feedback(
+                            user_id=selected_user,
+                            recipe_id=int(row["recipe_id"]),
+                            recipe_name=str(row["name"]),
+                            predicted_rating=float(row["predicted_rating"]),
+                            feedback_type="Per-Resep",
+                            relevance="Sesuai",
+                            user_rating=5,
+                        )
+                        st.toast(f"Feedback tersimpan: '{row['name']}' dinilai Sesuai 👍")
+                    if b2.button("👎 Kurang", key=f"dislike_{selected_user}_{row['recipe_id']}", use_container_width=True):
+                        save_feedback(
+                            user_id=selected_user,
+                            recipe_id=int(row["recipe_id"]),
+                            recipe_name=str(row["name"]),
+                            predicted_rating=float(row["predicted_rating"]),
+                            feedback_type="Per-Resep",
+                            relevance="Kurang Sesuai",
+                            user_rating=2,
+                        )
+                        st.toast(f"Feedback tersimpan: '{row['name']}' dinilai Kurang Sesuai 👎")
+
+        st.divider()
+        st.subheader("💬 Berikan Feedback Keseluruhan Rekomendasi")
+        with st.form(key=f"overall_feedback_form_{selected_user}", clear_on_submit=True):
+            fc1, fc2 = st.columns(2)
+            overall_rating = fc1.slider(
+                "Seberapa sesuai daftar rekomendasi ini dengan selera Anda? (1–5)",
+                min_value=1,
+                max_value=5,
+                value=4,
+            )
+            overall_rel = fc2.radio(
+                "Penilaian Kesesuaian:",
+                options=["Sesuai", "Kurang Sesuai"],
+                horizontal=True,
+            )
+            overall_comment = st.text_input(
+                "Komentar / Saran (opsional):",
+                placeholder="Contoh: Resep dessert-nya cocok dengan selera saya!",
+            )
+            submitted = st.form_submit_button("Kirim Feedback")
+            if submitted:
+                save_feedback(
+                    user_id=selected_user,
+                    recipe_id="-",
+                    recipe_name=f"Daftar Top-{top_n} Rekomendasi",
+                    predicted_rating=round(float(recs["predicted_rating"].mean()), 2),
+                    feedback_type="Keseluruhan",
+                    relevance=overall_rel,
+                    user_rating=int(overall_rating),
+                    comment=overall_comment,
+                )
+                st.success("Terima kasih! Feedback Anda berhasil disimpan dan tercatat di tab Rekap Feedback User.")
 
         if len(user_history) > 0:
             with st.expander(f"📜 Lihat Riwayat Rating User {selected_user} (Top 10 Rating Tertinggi)"):
@@ -180,6 +289,32 @@ def main():
             for s in metrics["all_configs"]
         ]
         st.dataframe(pd.DataFrame(comp_rows), use_container_width=True, hide_index=True)
+
+    with tab_fb:
+        st.subheader("💬 Rekap Feedback Pengguna terhadap Rekomendasi")
+        df_fb = load_feedback()
+        if df_fb.empty:
+            st.info(
+                "Belum ada feedback yang masuk. Berikan penilaian pada tab **🔎 Rekomendasi Resep** "
+                "(klik tombol 👍/👎 pada resep atau isi Form Feedback Keseluruhan)."
+            )
+        else:
+            total_fb = len(df_fb)
+            pct_relevant = (df_fb["relevance"] == "Sesuai").mean() * 100
+            avg_user_rating = df_fb["user_rating"].mean()
+
+            k1, k2, k3 = st.columns(3)
+            k1.metric("Total Feedback Masuk", str(total_fb))
+            k2.metric("Tingkat Kesesuaian (Sesuai)", f"{pct_relevant:.1f}%")
+            k3.metric("Rata-rata Rating Kepuasan", f"⭐ {avg_user_rating:.2f} / 5")
+
+            st.dataframe(df_fb.iloc[::-1], use_container_width=True, hide_index=True)
+            st.download_button(
+                "⬇️ Download Data Feedback (CSV)",
+                data=df_fb.to_csv(index=False).encode("utf-8"),
+                file_name="user_feedback.csv",
+                mime="text/csv",
+            )
 
 
 if __name__ == "__main__":
